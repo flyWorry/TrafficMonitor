@@ -1,9 +1,89 @@
 ﻿#include "stdafx.h"
 #include "Win11TaskbarDlg.h"
 #include "WindowsSettingHelper.h"
+#include "../TaskbarReservation/Protocol.h"
+#include <atomic>
+#include <memory>
+
+namespace
+{
+    std::atomic_bool reservationAttachRunning{};
+    struct AttachRequest { std::wstring path; DWORD pid; };
+    DWORD WINAPI AttachReservation(void* parameter)
+    {
+        std::unique_ptr<AttachRequest> request(static_cast<AttachRequest*>(parameter));
+        HMODULE helper = LoadLibraryExW(request->path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if (helper)
+        {
+            auto attach = reinterpret_cast<HRESULT(WINAPI*)(DWORD)>(GetProcAddress(helper, "Attach"));
+            if (attach) attach(request->pid);
+            FreeLibrary(helper);
+        }
+        reservationAttachRunning = false;
+        return 0;
+    }
+}
+
+int CWin11TaskbarDlg::UpdateReservedSpace()
+{
+    // 左侧显示的任务栏窗口保持原有行为；右侧（主屏和副屏）由辅助 DLL 预留空间
+    if (theApp.m_taskbar_data.tbar_wnd_on_left)
+    {
+        ::RemovePropW(GetSafeHwnd(), kReservationWidth);
+        return -1;
+    }
+    // The layout helper adds 8 DIP to the requested width. Cancel that padding
+    // here so the reserved slot is exactly the width of the taskbar window.
+    int requestedWidth = (std::max)(1, m_window_width - DPI(8));
+    ::SetPropW(GetSafeHwnd(), kReservationWidth, reinterpret_cast<HANDLE>(static_cast<INT_PTR>(requestedWidth)));
+    // 每个任务栏窗口都有一个独立的辅助状态窗口，按窗口句柄找到属于自己的那一个
+    HWND status = nullptr;
+    DWORD taskbarPid{};
+    ::GetWindowThreadProcessId(m_hTaskbar, &taskbarPid);
+    for (HWND cursor = nullptr; ; )
+    {
+        HWND next = ::FindWindowExW(HWND_MESSAGE, cursor, kReservationStatusClass, nullptr);
+        if (next == nullptr)
+            break;
+        cursor = next;
+        DWORD pid{};
+        if (::GetWindowThreadProcessId(next, &pid) == 0 || pid != taskbarPid)
+            continue;
+        if (::GetPropW(next, kReservationActive) && ::GetPropW(next, kReservationOwner) == GetSafeHwnd())
+        {
+            status = next;
+            break;
+        }
+    }
+    if (status != nullptr)
+    {
+        int right = static_cast<int>(reinterpret_cast<INT_PTR>(::GetPropW(status, kReservationRight)));
+        return right;
+    }
+    ULONGLONG now = GetTickCount64();
+    if ((!m_last_attach_attempt || now - m_last_attach_attempt >= 10000) && !reservationAttachRunning.exchange(true))
+    {
+        m_last_attach_attempt = now;
+        wchar_t path[MAX_PATH]{};
+        GetModuleFileNameW(nullptr, path, MAX_PATH);
+        std::wstring helperPath(path);
+        helperPath.resize(helperPath.find_last_of(L"\\/") + 1);
+        helperPath += L"TrafficMonitor.TaskbarReservation.dll";
+        DWORD pid{};
+        ::GetWindowThreadProcessId(m_hTaskbar, &pid);
+        auto request = std::make_unique<AttachRequest>(AttachRequest{ helperPath, pid });
+        HANDLE thread = CreateThread(nullptr, 0, AttachReservation, request.get(), 0, nullptr);
+        if (thread) { request.release(); CloseHandle(thread); }
+        else reservationAttachRunning = false;
+    }
+    return -1;
+}
 
 void CWin11TaskbarDlg::AdjustTaskbarWndPos(bool force_adjust)
 {
+    int reservedRight = UpdateReservedSpace();
+    if (reservedRight != m_last_reserved_right) force_adjust = true;
+    m_last_reserved_right = reservedRight;
     ::GetWindowRect(m_hNotify, m_rcNotify);
     ::GetWindowRect(m_hStart, m_rcStart);
     m_rcStart.MoveToXY(m_rcStart.left - m_rcTaskbar.left, m_rcStart.top - m_rcTaskbar.top);
@@ -63,8 +143,12 @@ void CWin11TaskbarDlg::AdjustTaskbarWndPos(bool force_adjust)
                     m_rect.MoveToX(2);
             }
         }
-        //水平偏移
-        m_rect.MoveToX(m_rect.left + DPI(theApp.m_taskbar_data.window_offset_left));
+        // The content edge stays fixed while the shell reserves a real slot on
+        // its left. Position inside that slot, not left of the enlarged tray.
+        if (reservedRight >= 0)
+            m_rect.MoveToX(reservedRight - m_rect.Width());
+        else
+            m_rect.MoveToX(m_rect.left + DPI(theApp.m_taskbar_data.window_offset_left));
         ////确保水平方向不超出屏幕边界
         //if (m_rect.left < 0)
         //    m_rect.MoveToX(0);
@@ -95,6 +179,7 @@ void CWin11TaskbarDlg::InitTaskbarWnd()
 
 void CWin11TaskbarDlg::ResetTaskbarPos()
 {
+    if (GetSafeHwnd()) ::RemovePropW(GetSafeHwnd(), kReservationWidth);
 }
 
 HWND CWin11TaskbarDlg::GetParentHwnd()
