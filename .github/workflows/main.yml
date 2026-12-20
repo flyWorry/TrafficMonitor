@@ -1,7 +1,7 @@
 name: Release CI
 on:
   push:
-    tags: ['v*']
+    tags: ['VFly_*']
   workflow_dispatch:
 
 jobs:
@@ -17,6 +17,22 @@ jobs:
       
     - name: Run msbuild
       run: msbuild TrafficMonitor_Lite.sln -p:configuration="Release (lite)" -p:platform=x64 -p:platformToolset=v143
+
+    - name: Build TaskbarReservation helper DLL
+      shell: cmd
+      run: TaskbarReservation\build.cmd
+
+    - name: Copy helper DLL beside TrafficMonitor
+      shell: pwsh
+      run: Copy-Item "TaskbarReservation\build\TrafficMonitor.TaskbarReservation.dll" "Bin\x64\Release (lite)\"
+
+    - name: Copy HardwareMonitor plugin and dependencies
+      shell: pwsh
+      run: |
+        New-Item -ItemType Directory -Force -Path "Bin/x64/Release (lite)/plugins", "Bin/x64/Release (lite)/zh-CN" | Out-Null
+        Copy-Item "HardwareMonitorPlugin/HardwareMonitor.dll" "Bin/x64/Release (lite)/plugins/"
+        Copy-Item "HardwareMonitorPlugin/zh-CN/HardwareMonitor.resources.dll" "Bin/x64/Release (lite)/zh-CN/"
+        Copy-Item "OpenHardwareMonitorApi/LibreHardwareMonitorLib.dll" "Bin/x64/Release (lite)/"
       
     - name: Get current time
       uses: josStorer/get-current-time@v2.0.2
@@ -32,6 +48,8 @@ jobs:
         path: |
           Bin/x64/Release (lite)/TrafficMonitor.exe
           Bin/x64/Release (lite)/*.dll
+          Bin/x64/Release (lite)/plugins/*.dll
+          Bin/x64/Release (lite)/zh-CN/*.dll
 
     - name : Upload pdb files
       uses: actions/upload-artifact@v4
@@ -107,3 +125,67 @@ jobs:
       with:
         name: arm64EC_${{ steps.current-time.outputs.formattedTime }}_pdb
         path: Bin/ARM64EC/Release (lite)/*.pdb
+
+  release:
+    needs: [x64_build, x86_build, arm64ec_build]
+    if: startsWith(github.ref, 'refs/tags/VFly_')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+    - uses: actions/checkout@v3
+
+    - name: Download build artifacts
+      uses: actions/download-artifact@v4
+      with:
+        pattern: '*_TrafficMonitor'
+        path: artifacts
+
+    - name: Package release archives
+      shell: bash
+      run: |
+        set -euo pipefail
+        version="${GITHUB_REF_NAME}"
+        mkdir -p release
+        for dir in artifacts/*/; do
+          name="$(basename "$dir")"
+          case "$name" in
+            x64_*) platform="x64" ;;
+            x86_*) platform="x86" ;;
+            arm64EC_*) platform="arm64EC" ;;
+            *) continue ;;
+          esac
+          (cd "$dir" && zip -r "../../release/TrafficMonitor_${version}_${platform}.zip" .)
+        done
+
+    - name: Generate release notes
+      shell: bash
+      run: |
+        python3 - <<'PY' > release_body.md
+        import os, re
+        from pathlib import Path
+        version = os.environ["GITHUB_REF_NAME"]
+        def extract(path):
+            text = Path(path).read_text(encoding="utf-8-sig")
+            match = re.search(r"^##\s+" + re.escape(version) + r"\b.*?(?=^##\s+|\Z)", text, re.M | re.S)
+            if not match:
+                return ""
+            lines = match.group(0).strip().splitlines()
+            if lines and lines[0].startswith("## "):
+                lines = lines[1:]
+            return "\n".join(lines).strip()
+        sections = [s for s in (extract("UpdateLog/update_log.md"), extract("UpdateLog/update_log_en-us.md")) if s]
+        print("\n\n".join(sections) if sections else f"Release {version}")
+        PY
+
+    - name: Create GitHub Release
+      uses: softprops/action-gh-release@v2
+      with:
+        token: ${{ secrets.RELEASE_TOKEN }}
+        tag_name: ${{ github.ref_name }}
+        name: ${{ github.ref_name }}
+        body_path: release_body.md
+        files: release/*.zip
+        draft: false
+        prerelease: false
