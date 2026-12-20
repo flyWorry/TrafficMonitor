@@ -41,11 +41,13 @@ CTrafficMonitorDlg::~CTrafficMonitorDlg()
 {
     free(m_pIfTable);
 
-    if (m_tBarDlg != nullptr)
+    for (auto* pTaskbarDlg : m_tBarDlgs)
     {
-        delete m_tBarDlg;
-        m_tBarDlg = nullptr;
+        if (pTaskbarDlg != nullptr)
+            delete pTaskbarDlg;
     }
+    m_tBarDlgs.clear();
+    m_activeTaskbarDlg = nullptr;
 
     ::ReleaseDC(NULL, m_desktop_dc);
 
@@ -63,10 +65,19 @@ CTrafficMonitorDlg::~CTrafficMonitorDlg()
 
 CTaskBarDlg* CTrafficMonitorDlg::GetTaskbarWindow() const
 {
-    if (IsTaskbarWndValid())
-        return m_tBarDlg;
-    else
-        return nullptr;
+    for (auto* pTaskbarDlg : m_tBarDlgs)
+    {
+        if (pTaskbarDlg != nullptr && ::IsWindow(pTaskbarDlg->GetSafeHwnd()))
+            return pTaskbarDlg;
+    }
+    return nullptr;
+}
+
+CTaskBarDlg* CTrafficMonitorDlg::GetActiveTaskbarWindow() const
+{
+    if (m_activeTaskbarDlg != nullptr && ::IsWindow(m_activeTaskbarDlg->GetSafeHwnd()))
+        return m_activeTaskbarDlg;
+    return GetTaskbarWindow();
 }
 
 CTrafficMonitorDlg* CTrafficMonitorDlg::Instance()
@@ -564,47 +575,108 @@ void CTrafficMonitorDlg::SetConnectionMenuState(CMenu* pMenu)
 
 void CTrafficMonitorDlg::CloseTaskBarWnd()
 {
-    if (m_tBarDlg != nullptr)
+    for (auto* pTaskbarDlg : m_tBarDlgs)
     {
-        if (IsTaskbarWndValid())
-            m_tBarDlg->OnCancel();
-        delete m_tBarDlg;
-        m_tBarDlg = nullptr;
-        theApp.m_taskbar_data.update_layered_window_error_code = 0;
+        if (pTaskbarDlg != nullptr)
+        {
+            if (::IsWindow(pTaskbarDlg->GetSafeHwnd()))
+                pTaskbarDlg->OnCancel();
+            delete pTaskbarDlg;
+        }
     }
+    m_tBarDlgs.clear();
+    m_activeTaskbarDlg = nullptr;
+    theApp.m_taskbar_data.update_layered_window_error_code = 0;
 }
 
 void CTrafficMonitorDlg::OpenTaskBarWnd()
 {
     // 强制初始化theApp.m_is_windows11_taskbar的值
     theApp.CheckWindows11Taskbar();
-    if (theApp.m_win_version.IsWine())
-        m_tBarDlg = new CWineTaskbarDlg();
-    else if (theApp.IsWindows11Taskbar())
-        m_tBarDlg = new CWin11TaskbarDlg();
-    else
-        m_tBarDlg = new CClassicalTaskbarDlg();
+
+    // 将配置中勾选的显示器编号解析为本次实际要创建的显示器列表（0表示当前主显示器，-1表示全部显示器）
+    std::set<int> selected_displays = theApp.m_taskbar_data.taskbar_display_numbers;
+    if (selected_displays.empty())
+        selected_displays.insert(0);
+
+    // 获取当前实际连接的显示器编号，用于过滤已断开的显示器，避免其回退到主显示器产生重复窗口
+    std::vector<int> connected_displays;
+    std::vector<bool> connected_is_primary;
+    CTaskbarHelper::GetAllDisplays(connected_displays, connected_is_primary);
+    std::set<int> connected_set(connected_displays.begin(), connected_displays.end());
+
+    if (selected_displays.count(-1) != 0)
+    {
+        selected_displays.clear();
+        for (int display_number : connected_displays)
+            selected_displays.insert(display_number);
+        if (selected_displays.empty())
+            selected_displays.insert(0);
+    }
+
+    int primary_display_number = CTaskbarHelper::GetPrimaryDisplayNumber();
+    std::vector<int> target_displays;
+    for (int number : selected_displays)
+    {
+        if (number < 0)
+            continue;
+        if (number > 0 && connected_set.count(number) == 0)
+            continue;   //显示器当前未连接
+        int target = (number == 0) ? primary_display_number : number;
+        if (target < 0)
+            target = 0;
+        bool existed = false;
+        for (int display : target_displays)
+        {
+            if (display == target)
+            {
+                existed = true;
+                break;
+            }
+        }
+        if (!existed)
+            target_displays.push_back(target);
+    }
+    if (target_displays.empty())
+    {
+        int target = primary_display_number > 0 ? primary_display_number : 0;
+        target_displays.push_back(target);
+    }
 
     CSupportedRenderEnums supported_render_enums{};
     CTaskBarDlg::DisableRenderFeatureIfNecessary(supported_render_enums);
     auto render_type = supported_render_enums.GetAutoFitEnum();
-    // WS_EX_LAYERED 和 WS_EX_NOREDIRECTIONBITMAP 可以共存，见微软示例代码
-    // https://github.com/microsoft/Windows-classic-samples/blob/7cbd99ac1d2b4a0beffbaba29ea63d024ceff700/Samples/DynamicDPI/cpp/SampleDesktopWindow.cpp#L179
-    // 但是WS_EX_NOREDIRECTIONBITMAP似乎会导致UpdateLayeredWindowIndirect失败
-    switch (render_type)
+
+    // 为每个勾选的显示器创建一个任务栏窗口
+    for (int display_number : target_displays)
     {
-        using namespace DrawCommonHelper;
-    case RenderType::D2D1_WITH_DCOMPOSITION:
-        m_tBarDlg->Create(IDD_TASK_BAR_DIALOG_NOREDIRECTIONBITMAP, this);
-        break;
-    // 包括RenderType::D2D1在内的其他值
-    default:
-        m_tBarDlg->Create(IDD_TASK_BAR_DIALOG, this);
-        break;
+        CTaskBarDlg* pTaskbarDlg = nullptr;
+        if (theApp.m_win_version.IsWine())
+            pTaskbarDlg = new CWineTaskbarDlg();
+        else if (theApp.IsWindows11Taskbar())
+            pTaskbarDlg = new CWin11TaskbarDlg();
+        else
+            pTaskbarDlg = new CClassicalTaskbarDlg();
+        pTaskbarDlg->SetDisplayNumber(display_number);
+
+        // WS_EX_LAYERED 和 WS_EX_NOREDIRECTIONBITMAP 可以共存，见微软示例代码
+        // https://github.com/microsoft/Windows-classic-samples/blob/7cbd99ac1d2b4a0beffbaba29ea63d024ceff700/Samples/DynamicDPI/cpp/SampleDesktopWindow.cpp#L179
+        // 但是WS_EX_NOREDIRECTIONBITMAP似乎会导致UpdateLayeredWindowIndirect失败
+        switch (render_type)
+        {
+            using namespace DrawCommonHelper;
+        case RenderType::D2D1_WITH_DCOMPOSITION:
+            pTaskbarDlg->Create(IDD_TASK_BAR_DIALOG_NOREDIRECTIONBITMAP, this);
+            break;
+        // 包括RenderType::D2D1在内的其他值
+        default:
+            pTaskbarDlg->Create(IDD_TASK_BAR_DIALOG, this);
+            break;
+        }
+        pTaskbarDlg->ShowWindow(SW_SHOW);
+        m_tBarDlgs.push_back(pTaskbarDlg);
     }
-    m_tBarDlg->ShowWindow(SW_SHOW);
-    //m_tBarDlg->ShowInfo();
-    //IniTaskBarConnectionMenu();
+    m_activeTaskbarDlg = GetTaskbarWindow();
 }
 
 void CTrafficMonitorDlg::AddNotifyIcon()
@@ -781,8 +853,7 @@ void CTrafficMonitorDlg::ApplySettings(COptionsDlg& optionsDlg)
     bool is_connections_hide_changed = (optionsDlg.m_tab3_dlg.m_data.connections_hide.data() != theApp.m_general_data.connections_hide.data());
     bool d2d_turned_on = (theApp.m_taskbar_data.disable_d2d && !optionsDlg.m_tab2_dlg.m_data.disable_d2d);
     //需要重新关闭再打开任务栏窗口的情况
-    bool taskbar_changed = (theApp.m_taskbar_data.show_taskbar_wnd_in_secondary_display != optionsDlg.m_tab2_dlg.m_data.show_taskbar_wnd_in_secondary_display
-        || theApp.m_taskbar_data.secondary_display_index != optionsDlg.m_tab2_dlg.m_data.secondary_display_index
+    bool taskbar_changed = (theApp.m_taskbar_data.taskbar_display_numbers != optionsDlg.m_tab2_dlg.m_data.taskbar_display_numbers
         || theApp.m_taskbar_data.disable_d2d != optionsDlg.m_tab2_dlg.m_data.disable_d2d
         || theApp.m_taskbar_data.IsTaskbarTransparent() != optionsDlg.m_tab2_dlg.m_data.IsTaskbarTransparent()
         || theApp.m_taskbar_data.auto_set_background_color != optionsDlg.m_tab2_dlg.m_data.auto_set_background_color
@@ -808,18 +879,42 @@ void CTrafficMonitorDlg::ApplySettings(COptionsDlg& optionsDlg)
     //CTaskBarDlg::SaveConfig();
     if (IsTaskbarWndValid())
     {
-        m_tBarDlg->ApplySettings();
+        for (auto* pTaskbarDlg : m_tBarDlgs)
+        {
+            if (pTaskbarDlg != nullptr)
+                pTaskbarDlg->ApplySettings();
+        }
         //如果更改了任务栏窗口字体或显示的文本，则任务栏窗口可能要变化，于是关闭再打开任务栏窗口
         if (taskbar_changed)
         {
+            //如果选项设置对话框是从任务栏窗口打开的，先把它的owner改为主窗口，
+            //避免销毁任务栏窗口时牵连该对话框（导致窗口最小化或设置窗口被关闭）
+            HWND options_hwnd = optionsDlg.GetSafeHwnd();
+            HWND options_parent = options_hwnd != nullptr ? ::GetParent(options_hwnd) : nullptr;
+            for (auto* pTaskbarDlg : m_tBarDlgs)
+            {
+                if (pTaskbarDlg != nullptr && options_parent == pTaskbarDlg->GetSafeHwnd())
+                {
+                    ::SetWindowLongPtrW(options_hwnd, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(GetSafeHwnd()));
+                    break;
+                }
+            }
             CloseTaskBarWnd();
             OpenTaskBarWnd();
         }
         else
         {
-            m_tBarDlg->WidthChanged();
+            for (auto* pTaskbarDlg : m_tBarDlgs)
+            {
+                if (pTaskbarDlg != nullptr)
+                    pTaskbarDlg->WidthChanged();
+            }
         }
-        m_tBarDlg->ApplyWindowTransparentColor();
+        for (auto* pTaskbarDlg : m_tBarDlgs)
+        {
+            if (pTaskbarDlg != nullptr)
+                pTaskbarDlg->ApplyWindowTransparentColor();
+        }
     }
 
     if (optionsDlg.m_tab3_dlg.IsAutoRunModified())
@@ -972,7 +1067,12 @@ void CTrafficMonitorDlg::SetTextFont()
 
 bool CTrafficMonitorDlg::IsTaskbarWndValid() const
 {
-    return m_tBarDlg != nullptr && ::IsWindow(m_tBarDlg->GetSafeHwnd());
+    for (auto* pTaskbarDlg : m_tBarDlgs)
+    {
+        if (pTaskbarDlg != nullptr && ::IsWindow(pTaskbarDlg->GetSafeHwnd()))
+            return true;
+    }
+    return false;
 }
 
 void CTrafficMonitorDlg::TaskbarShowHideItem(DisplayItem type)
@@ -990,7 +1090,11 @@ void CTrafficMonitorDlg::TaskbarShowHideItem(DisplayItem type)
         }
         //CloseTaskBarWnd();
         //OpenTaskBarWnd();
-        m_tBarDlg->WidthChanged();
+        for (auto* pTaskbarDlg : m_tBarDlgs)
+        {
+            if (pTaskbarDlg != nullptr)
+                pTaskbarDlg->WidthChanged();
+        }
     }
 }
 
@@ -1642,7 +1746,7 @@ void CTrafficMonitorDlg::OnTimer(UINT_PTR nIDEvent)
                 ShowWindow(SW_HIDE);
 
             //打开任务栏窗口
-            if (theApp.m_cfg_data.m_show_task_bar_wnd && m_tBarDlg == nullptr)
+            if (theApp.m_cfg_data.m_show_task_bar_wnd && m_tBarDlgs.empty())
                 OpenTaskBarWnd();
 
             //如果窗口的位置为(0, 0)，则在初始化时MoveWindow函数无效，此时再移动一次窗口
@@ -1745,27 +1849,51 @@ void CTrafficMonitorDlg::OnTimer(UINT_PTR nIDEvent)
             //每隔10秒钟检测一次是否可以嵌入任务栏
             if (!theApp.m_win_version.IsWine() && IsTaskbarWndValid() && m_timer_cnt % 10 == 1)
             {
-                if (m_tBarDlg->GetCannotInsertToTaskBar() && m_insert_to_taskbar_cnt < MAX_INSERT_TO_TASKBAR_CNT)
+                bool cannot_insert = false;
+                for (auto* pTaskbarDlg : m_tBarDlgs)
+                {
+                    if (pTaskbarDlg != nullptr && pTaskbarDlg->GetCannotInsertToTaskBar())
+                    {
+                        cannot_insert = true;
+                        break;
+                    }
+                }
+                if (cannot_insert && m_insert_to_taskbar_cnt < MAX_INSERT_TO_TASKBAR_CNT)
                 {
                     CloseTaskBarWnd();
                     OpenTaskBarWnd();
                     m_insert_to_taskbar_cnt++;
-                    if (m_tBarDlg->GetCannotInsertToTaskBar() && m_insert_to_taskbar_cnt >= WARN_INSERT_TO_TASKBAR_CNT)
+                    bool still_cannot_insert = false;
+                    int taskbar_error_code = 0;
+                    for (auto* pTaskbarDlg : m_tBarDlgs)
+                    {
+                        if (pTaskbarDlg != nullptr && pTaskbarDlg->GetCannotInsertToTaskBar())
+                        {
+                            still_cannot_insert = true;
+                            taskbar_error_code = pTaskbarDlg->GetErrorCode();
+                            break;
+                        }
+                    }
+                    if (still_cannot_insert && m_insert_to_taskbar_cnt >= WARN_INSERT_TO_TASKBAR_CNT)
                     {
                         //写入错误日志
                         CString info = CCommon::LoadText(IDS_CONNOT_INSERT_TO_TASKBAR_ERROR_LOG);
                         info.Replace(_T("<%cnt%>"), CCommon::IntToString(m_insert_to_taskbar_cnt));
-                        info.Replace(_T("<%error_code%>"), CCommon::IntToString(m_tBarDlg->GetErrorCode()));
+                        info.Replace(_T("<%error_code%>"), CCommon::IntToString(taskbar_error_code));
                         CCommon::WriteLog(info, theApp.m_log_path.c_str());
                         if (m_cannot_insert_to_task_bar_warning)      //确保提示信息只弹出一次
                         {
                             //弹出错误信息
                             m_cannot_insert_to_task_bar_warning = false;
-                            MessageBox(CCommon::LoadText(IDS_CONNOT_INSERT_TO_TASKBAR, CCommon::IntToString(m_tBarDlg->GetErrorCode())), NULL, MB_ICONWARNING);
+                            MessageBox(CCommon::LoadText(IDS_CONNOT_INSERT_TO_TASKBAR, CCommon::IntToString(taskbar_error_code)), NULL, MB_ICONWARNING);
                         }
                     }
+                    else if (!still_cannot_insert)
+                    {
+                        m_insert_to_taskbar_cnt = 0;
+                    }
                 }
-                if (!m_tBarDlg->GetCannotInsertToTaskBar())
+                else if (!cannot_insert)
                 {
                     m_insert_to_taskbar_cnt = 0;
                 }
@@ -1865,7 +1993,11 @@ void CTrafficMonitorDlg::OnTimer(UINT_PTR nIDEvent)
             }
             if (restart_taskbar_dlg && IsTaskbarWndValid())
             {
-                m_tBarDlg->ApplyWindowTransparentColor();
+                for (auto* pTaskbarDlg : m_tBarDlgs)
+                {
+                    if (pTaskbarDlg != nullptr)
+                        pTaskbarDlg->ApplyWindowTransparentColor();
+                }
                 //CloseTaskBarWnd();
                 //OpenTaskBarWnd();
 
@@ -1931,10 +2063,11 @@ void CTrafficMonitorDlg::OnTimer(UINT_PTR nIDEvent)
             && IsTaskbarWndValid() && theApp.m_taskbar_data.transparent_color != 0
             && !m_is_foreground_fullscreen && theApp.m_taskbar_data.disable_d2d)
         {
+            CTaskBarDlg* pTaskbarDlg = GetTaskbarWindow();
             CRect rect;
-            ::GetWindowRect(m_tBarDlg->GetSafeHwnd(), rect);
+            ::GetWindowRect(pTaskbarDlg->GetSafeHwnd(), rect);
             int pointx{ rect.left - 1 };
-            if (theApp.m_taskbar_data.tbar_wnd_on_left && m_tBarDlg->IsTasksbarOnTopOrBottom())
+            if (theApp.m_taskbar_data.tbar_wnd_on_left && pTaskbarDlg->IsTasksbarOnTopOrBottom())
                 pointx = rect.right + 1;
             int pointy = rect.bottom;
             if (pointx < 0) pointx = 0;
@@ -1948,7 +2081,13 @@ void CTrafficMonitorDlg::OnTimer(UINT_PTR nIDEvent)
                 theApp.m_taskbar_data.back_color = color;
                 theApp.m_taskbar_data.SetTaskabrTransparent(is_taskbar_transparent);
                 if (is_taskbar_transparent)
-                    m_tBarDlg->ApplyWindowTransparentColor();
+                {
+                    for (auto* pDlg : m_tBarDlgs)
+                    {
+                        if (pDlg != nullptr)
+                            pDlg->ApplyWindowTransparentColor();
+                    }
+                }
             }
         }
 
@@ -1984,14 +2123,25 @@ void CTrafficMonitorDlg::OnTimer(UINT_PTR nIDEvent)
     if (nIDEvent == TASKBAR_TIMER)
     {
         ++m_taskbar_timer_cnt;
-        if (m_taskbar_timer_cnt % 5 == 0 && theApp.m_cfg_data.m_show_task_bar_wnd && theApp.m_taskbar_data.show_taskbar_wnd_in_secondary_display)
+        if (m_taskbar_timer_cnt % 5 == 0 && theApp.m_cfg_data.m_show_task_bar_wnd)
         {
-            static int last_taskbar_num = 0;
-            int taskbar_num = CTaskbarHelper::GetSecondaryTaskbarNum();
-            //如果副显示器的任务栏数量发生变化，则重启任务栏窗口
-            if (last_taskbar_num != taskbar_num)
+            static std::wstring last_display_signature;
+            static bool has_last_signature = false;
+            //记录当前显示器编号、主副屏状态和副屏任务栏数量，任一变化都重启任务栏窗口
+            std::vector<int> display_numbers;
+            std::vector<bool> display_is_primary;
+            CTaskbarHelper::GetAllDisplays(display_numbers, display_is_primary);
+            std::wstring display_signature;
+            for (size_t i = 0; i < display_numbers.size(); i++)
             {
-                last_taskbar_num = taskbar_num;
+                display_signature += std::to_wstring(display_numbers[i]);
+                display_signature += (i < display_is_primary.size() && display_is_primary[i]) ? L'P' : L'S';
+                display_signature += L',';
+            }
+            display_signature += L'|';
+            display_signature += std::to_wstring(CTaskbarHelper::GetSecondaryTaskbarNum());
+            if (has_last_signature && last_display_signature != display_signature)
+            {
                 //延迟一段时间后重启任务栏窗口
                 KillTimer(RESTART_TASKBAR_TIMER);
                 SetTimer(RESTART_TASKBAR_TIMER, 500, [](HWND, UINT, UINT_PTR, DWORD) {
@@ -1999,6 +2149,8 @@ void CTrafficMonitorDlg::OnTimer(UINT_PTR nIDEvent)
                     ::KillTimer(theApp.m_pMainWnd->GetSafeHwnd(), RESTART_TASKBAR_TIMER);
                 });
             }
+            last_display_signature = display_signature;
+            has_last_signature = true;
         }
 
         if (IsTaskbarWndValid())
@@ -2007,20 +2159,28 @@ void CTrafficMonitorDlg::OnTimer(UINT_PTR nIDEvent)
             //每次100ms*10执行一次屏幕DPI检查，并且尽可能少的检查操作系统版本
             if (m_taskbar_timer_cnt % 10 == 0 && theApp.m_win_version.IsWindows8Point1OrLater())
             {
-                CTaskBarDlg::CheckWindowMonitorDPIAndHandle(*m_tBarDlg, [p_TaskBarDlg = m_tBarDlg](UINT new_dpi_x, UINT new_dpi_y)
-                                                            {
-                                                                // auto s_dpi = std::to_string(new_dpi_x);
-                                                                // s_dpi += '\n';
-                                                                // TRACE(s_dpi.c_str());
-                                                                //考虑到任务栏窗口可能和主窗口不在同一个屏幕上，dpi可能不同
-                                                                //设置DPI并刷新窗口
-                                                                p_TaskBarDlg->SetDPI(new_dpi_x);
-                                                                p_TaskBarDlg->SetTextFont();
-                                                                p_TaskBarDlg->CalculateWindowSize(); });
+                //每个任务栏窗口所在显示器的DPI可能不同，分别检查和更新
+                for (auto* pTaskbarDlg : m_tBarDlgs)
+                {
+                    if (pTaskbarDlg == nullptr || !::IsWindow(pTaskbarDlg->GetSafeHwnd()))
+                        continue;
+                    UINT dpi_x{}, dpi_y{};
+                    if (theApp.DPIFromRect(pTaskbarDlg->GetRectForDpiCheck(), &dpi_x, &dpi_y) && dpi_x != pTaskbarDlg->GetDPI())
+                    {
+                        pTaskbarDlg->SetDPI(dpi_x);
+                        pTaskbarDlg->SetTextFont();
+                        pTaskbarDlg->CalculateWindowSize();
+                    }
+                }
             }
 
-            m_tBarDlg->AdjustWindowPos();
-            m_tBarDlg->Invalidate(FALSE);
+            for (auto* pTaskbarDlg : m_tBarDlgs)
+            {
+                if (pTaskbarDlg == nullptr || !::IsWindow(pTaskbarDlg->GetSafeHwnd()))
+                    continue;
+                pTaskbarDlg->AdjustWindowPos();
+                pTaskbarDlg->Invalidate(FALSE);
+            }
         }
     }
 
@@ -2133,8 +2293,11 @@ void CTrafficMonitorDlg::OnNetworkInfo()
     aDlg.m_start_time = m_start_time;
     aDlg.DoModal();
     //SetAlwaysOnTop(); //由于在“连接详情”对话框内设置了取消窗口置顶，所有在对话框关闭后，重新设置窗口置顶
-    if (m_tBarDlg != nullptr)
-        m_tBarDlg->m_tool_tips.SetWindowPos(&wndTopMost, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE);  //重新设置任务栏窗口的提示信息置顶
+    for (auto* pTaskbarDlg : m_tBarDlgs)
+    {
+        if (pTaskbarDlg != nullptr)
+            pTaskbarDlg->m_tool_tips.SetWindowPos(&wndTopMost, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE);  //重新设置任务栏窗口的提示信息置顶
+    }
 }
 
 
@@ -2193,8 +2356,7 @@ void CTrafficMonitorDlg::OnClose()
     SaveHistoryTrafficFull();  // 退出时使用完整保存，确保所有数据都保存
     BackupHistoryTrafficFile();
 
-    if (IsTaskbarWndValid())
-        m_tBarDlg->OnCancel();
+    CloseTaskBarWnd();
 
     //确保在退出前关闭所有窗口
     for (const auto& item : CBaseDialog::AllUniqueHandels())
@@ -2416,7 +2578,7 @@ afx_msg LRESULT CTrafficMonitorDlg::OnNotifyIcon(WPARAM wParam, LPARAM lParam)
         {
             //在通知区点击右键弹出右键菜单
             if (IsTaskbarWndValid())        //如果显示了任务栏窗口，则在右击了通知区图标后将焦点设置到任务栏窗口
-                m_tBarDlg->SetForegroundWindow();
+                GetTaskbarWindow()->SetForegroundWindow();
             else                //否则将焦点设置到主窗口
                 SetForegroundWindow();
             CPoint point1;  //定义一个用于确定光标位置的位置
@@ -2524,7 +2686,11 @@ void CTrafficMonitorDlg::OnShowCpuMemory2()
         //切换显示CPU和内存利用率时，删除任务栏窗口，再重新显示
         //CloseTaskBarWnd();
         //OpenTaskBarWnd();
-        m_tBarDlg->WidthChanged();
+        for (auto* pTaskbarDlg : m_tBarDlgs)
+        {
+            if (pTaskbarDlg != nullptr)
+                pTaskbarDlg->WidthChanged();
+        }
     }
 }
 
@@ -2557,7 +2723,7 @@ void CTrafficMonitorDlg::OnMousePenetrate()
 void CTrafficMonitorDlg::OnShowTaskBarWnd()
 {
     // TODO: 在此添加命令处理程序代码
-    if (m_tBarDlg != nullptr)
+    if (!m_tBarDlgs.empty())
     {
         CloseTaskBarWnd();
     }
@@ -2592,7 +2758,7 @@ void CTrafficMonitorDlg::OnAppAbout()
 //当资源管理器重启时会触发此消息
 LRESULT CTrafficMonitorDlg::OnTaskBarCreated(WPARAM wParam, LPARAM lParam)
 {
-    if (m_tBarDlg != nullptr)
+    if (!m_tBarDlgs.empty())
     {
         CloseTaskBarWnd();
         if (theApp.m_general_data.show_notify_icon)
@@ -2719,7 +2885,7 @@ void CTrafficMonitorDlg::OnOptions2()
 {
     CWnd* pParent = this;
     if (IsTaskbarWndValid())
-        pParent = m_tBarDlg;
+        pParent = GetActiveTaskbarWindow();
     _OnOptions(1, pParent);
 }
 
@@ -2796,7 +2962,11 @@ void CTrafficMonitorDlg::OnShowNetSpeed()
         }
         //CloseTaskBarWnd();
         //OpenTaskBarWnd();
-        m_tBarDlg->WidthChanged();
+        for (auto* pTaskbarDlg : m_tBarDlgs)
+        {
+            if (pTaskbarDlg != nullptr)
+                pTaskbarDlg->WidthChanged();
+        }
     }
 }
 
@@ -2852,10 +3022,15 @@ afx_msg LRESULT CTrafficMonitorDlg::OnDpichanged(WPARAM wParam, LPARAM lParam)
         //当系统版本小于Windows 8.1时使用原来的行为
         if (pThis->IsTaskbarWndValid() && !theApp.m_win_version.IsWindows8Point1OrLater())
         {
-            //为任务栏窗口重新指定DPI
-            pThis->m_tBarDlg->SetDPI(dpi);
-            //根据新的DPI重新设置任务栏窗口字体
-            pThis->m_tBarDlg->SetTextFont();
+            for (auto* pTaskbarDlg : pThis->m_tBarDlgs)
+            {
+                if (pTaskbarDlg == nullptr)
+                    continue;
+                //为任务栏窗口重新指定DPI
+                pTaskbarDlg->SetDPI(dpi);
+                //根据新的DPI重新设置任务栏窗口字体
+                pTaskbarDlg->SetTextFont();
+            }
         }
 
         pThis->LoadSkinLayout();   //根据当前选择的皮肤获取布局数据
@@ -2897,8 +3072,11 @@ afx_msg LRESULT CTrafficMonitorDlg::OnMonitorInfoUpdated(WPARAM wParam, LPARAM l
         m_tool_tips.UpdateTipText(tip_info, this);
     }
     //更新任务栏窗口鼠标提示
-    if (IsTaskbarWndValid())
-        m_tBarDlg->UpdateToolTips();
+    for (auto* pTaskbarDlg : m_tBarDlgs)
+    {
+        if (pTaskbarDlg != nullptr)
+            pTaskbarDlg->UpdateToolTips();
+    }
     return 0;
 }
 
@@ -2966,8 +3144,11 @@ void CTrafficMonitorDlg::OnDisplaySettings()
         theApp.m_taskbar_data.plugin_display_item = dlg.GetPluginDisplayItem();
         //CloseTaskBarWnd();
         //OpenTaskBarWnd();
-        if (IsTaskbarWndValid())
-            m_tBarDlg->WidthChanged();
+        for (auto* pTaskbarDlg : m_tBarDlgs)
+        {
+            if (pTaskbarDlg != nullptr)
+                pTaskbarDlg->WidthChanged();
+        }
     }
 }
 
@@ -3039,19 +3220,24 @@ void CTrafficMonitorDlg::OnPluginDetail()
 void CTrafficMonitorDlg::OnPluginOptionsTaksbar()
 {
     //判断任务栏窗口中点击的项目是否是插件项目
-    if (IsTaskbarWndValid() && m_tBarDlg->GetClickedItem().IsPlugin())
+    CTaskBarDlg* pTaskbarDlg = GetActiveTaskbarWindow();
+    if (pTaskbarDlg != nullptr && pTaskbarDlg->GetClickedItem().IsPlugin())
     {
         //找到对应的插件
-        ITMPlugin* plugin = theApp.m_plugins.GetPluginByItem(m_tBarDlg->GetClickedItem().PluginItem());
+        ITMPlugin* plugin = theApp.m_plugins.GetPluginByItem(pTaskbarDlg->GetClickedItem().PluginItem());
         if (plugin != nullptr)
         {
             //显示插件的选项设置
-            auto rtn = plugin->ShowOptionsDialog(m_tBarDlg->GetSafeHwnd());
+            auto rtn = plugin->ShowOptionsDialog(pTaskbarDlg->GetSafeHwnd());
             if (rtn == ITMPlugin::OR_OPTION_CHANGED)    //选项设置有更改，重新打开任务栏窗口
             {
                 //CloseTaskBarWnd();
                 //OpenTaskBarWnd();
-                m_tBarDlg->WidthChanged();
+                for (auto* pDlg : m_tBarDlgs)
+                {
+                    if (pDlg != nullptr)
+                        pDlg->WidthChanged();
+                }
             }
             if (rtn == ITMPlugin::OR_OPTION_NOT_PROVIDED)
                 MessageBox(CCommon::LoadText(IDS_PLUGIN_NO_OPTIONS_INFO), nullptr, MB_ICONINFORMATION | MB_OK);
@@ -3062,10 +3248,11 @@ void CTrafficMonitorDlg::OnPluginOptionsTaksbar()
 
 void CTrafficMonitorDlg::OnPluginDetailTaksbar()
 {
-    if (IsTaskbarWndValid() && m_tBarDlg->GetClickedItem().IsPlugin())
+    CTaskBarDlg* pTaskbarDlg = GetActiveTaskbarWindow();
+    if (pTaskbarDlg != nullptr && pTaskbarDlg->GetClickedItem().IsPlugin())
     {
         //找到对应的插件
-        ITMPlugin* plugin = theApp.m_plugins.GetPluginByItem(m_tBarDlg->GetClickedItem().PluginItem());
+        ITMPlugin* plugin = theApp.m_plugins.GetPluginByItem(pTaskbarDlg->GetClickedItem().PluginItem());
         if (plugin != nullptr)
         {
             int index = theApp.m_plugins.GetPluginIndex(plugin);

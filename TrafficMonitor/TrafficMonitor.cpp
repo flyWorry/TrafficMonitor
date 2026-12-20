@@ -12,6 +12,7 @@
 #include "auto_start_helper.h"
 #include "AppAlreadyRuningDlg.h"
 #include "WindowsSettingHelper.h"
+#include "TaskbarHelper.h"
 #include "SkinManager.h"
 #include "SettingsHelper.h"
 #ifndef DISABLE_WINDOWS_WEB_EXPERIENCE_DETECTOR
@@ -174,6 +175,44 @@ void CTrafficMonitorApp::LoadConfig()
     m_taskbar_data.display_item.FromInt(ini.GetInt(L"task_bar", L"tbar_display_item", DisplayItemSet{ TDI_UP, TDI_DOWN }.ToInt()));
     m_taskbar_data.show_taskbar_wnd_in_secondary_display = ini.GetBool(L"task_bar", L"show_taskbar_wnd_in_secondary_display", false);
     m_taskbar_data.secondary_display_index = ini.GetInt(L"task_bar", L"secondary_display_index", 0);
+
+    //载入任务栏窗口要显示的显示器编号集合
+    m_taskbar_data.taskbar_display_numbers.clear();
+    std::wstring display_numbers_str = ini.GetString(L"task_bar", L"taskbar_display_numbers", L"");
+    if (display_numbers_str.empty())
+    {
+        //兼容旧版本的配置：show_taskbar_wnd_in_secondary_display + secondary_display_index
+        if (m_taskbar_data.show_taskbar_wnd_in_secondary_display)
+        {
+            std::vector<HWND> secondary_taskbars;
+            std::vector<int> secondary_numbers;
+            CTaskbarHelper::GetAllSecondaryDisplayTaskbar(secondary_taskbars, &secondary_numbers);
+            int index = m_taskbar_data.secondary_display_index;
+            if (index < 0)
+                index = 0;
+            if (index < static_cast<int>(secondary_numbers.size()) && secondary_numbers[index] > 0)
+                m_taskbar_data.taskbar_display_numbers.insert(secondary_numbers[index]);
+            else
+                m_taskbar_data.taskbar_display_numbers.insert(0);
+        }
+        else
+        {
+            m_taskbar_data.taskbar_display_numbers.insert(0);
+        }
+    }
+    else
+    {
+        std::vector<std::wstring> number_strings;
+        CCommon::StringSplit(display_numbers_str, L',', number_strings);
+        for (const auto& number_str : number_strings)
+        {
+            int number = _wtoi(number_str.c_str());
+            if (number >= -1)
+                m_taskbar_data.taskbar_display_numbers.insert(number);
+        }
+        if (m_taskbar_data.taskbar_display_numbers.empty())
+            m_taskbar_data.taskbar_display_numbers.insert(0);
+    }
 
     //不含温度监控的版本，不显示温度监控相关项目
 #ifdef WITHOUT_TEMPERATURE
@@ -377,6 +416,16 @@ void CTrafficMonitorApp::SaveConfig()
     //ini.WriteBool(L"task_bar", L"task_bar_swap_up_down", m_taskbar_data.swap_up_down);
     ini.WriteBool(L"task_bar", L"show_taskbar_wnd_in_secondary_display", m_taskbar_data.show_taskbar_wnd_in_secondary_display);
     ini.WriteInt(L"task_bar", L"secondary_display_index", m_taskbar_data.secondary_display_index);
+    //保存任务栏窗口要显示的显示器编号集合
+    std::wstring display_numbers_str;
+    for (int number : m_taskbar_data.taskbar_display_numbers)
+    {
+        display_numbers_str += std::to_wstring(number);
+        display_numbers_str += L',';
+    }
+    if (!display_numbers_str.empty())
+        display_numbers_str.pop_back();
+    ini.WriteString(L"task_bar", L"taskbar_display_numbers", display_numbers_str);
 
     ini.SaveDisplayStr(L"task_bar", m_taskbar_data.disp_str);
     ini.SavePluginDisplayStr(L"plugin_display_str_taskbar_window", m_taskbar_data.disp_str);

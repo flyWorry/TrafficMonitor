@@ -460,6 +460,9 @@
     <ClInclude Include="SelectConnectionsDlg.h">
       <Filter>源文件和头文件\对话框类\选项设置对话框\SelectConnectionsDlg</Filter>
     </ClInclude>
+    <ClInclude Include="SelectDisplaysDlg.h">
+      <Filter>源文件和头文件\对话框类\选项设置对话框\SelectConnectionsDlg</Filter>
+    </ClInclude>
     <ClInclude Include="WindowsSettingHelper.h">
       <Filter>源文件和头文件\公共的类\WindowsSettingHelper</Filter>
     </ClInclude>
@@ -751,6 +754,9 @@
       <Filter>源文件和头文件\对话框类\AppAlreadyRuningDlg</Filter>
     </ClCompile>
     <ClCompile Include="SelectConnectionsDlg.cpp">
+      <Filter>源文件和头文件\对话框类\选项设置对话框\SelectConnectionsDlg</Filter>
+    </ClCompile>
+    <ClCompile Include="SelectDisplaysDlg.cpp">
       <Filter>源文件和头文件\对话框类\选项设置对话框\SelectConnectionsDlg</Filter>
     </ClCompile>
     <ClCompile Include="WindowsSettingHelper.cpp">

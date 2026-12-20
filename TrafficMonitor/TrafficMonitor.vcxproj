@@ -837,6 +837,7 @@
     <ClInclude Include="RenderAPISupport.h" />
     <ClInclude Include="Resource.h" />
     <ClInclude Include="SelectConnectionsDlg.h" />
+    <ClInclude Include="SelectDisplaysDlg.h" />
     <ClInclude Include="SetItemOrderDlg.h" />
     <ClInclude Include="SettingsHelper.h" />
     <ClInclude Include="SimpleXML.h" />
@@ -934,6 +935,7 @@
     <ClCompile Include="PluginManagerDlg.cpp" />
     <ClCompile Include="PluginUpdateHelper.cpp" />
     <ClCompile Include="SelectConnectionsDlg.cpp" />
+    <ClCompile Include="SelectDisplaysDlg.cpp" />
     <ClCompile Include="SetItemOrderDlg.cpp" />
     <ClCompile Include="SettingsHelper.cpp" />
     <ClCompile Include="SimpleXML.cpp" />

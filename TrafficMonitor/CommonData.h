@@ -311,6 +311,7 @@ struct TaskBarSettingData : public PublicSettingData
 
     bool show_taskbar_wnd_in_secondary_display{ false };    //是否在副显示器上显示任务栏窗口
     int secondary_display_index{};      //在第几个副显示器上显示任务栏窗口
+    std::set<int> taskbar_display_numbers;  //任务栏窗口同时显示的显示器编号集合（-1表示全部显示器，0表示主显示器，其他为Windows显示器编号\\.\\DISPLAYn中的n）
     bool value_right_align{ false };    //数值是否右对齐
     int digits_number{ 4 };             //数据位数
     bool horizontal_arrange{ true };    //水平排列

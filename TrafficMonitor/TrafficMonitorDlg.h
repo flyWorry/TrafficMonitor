@@ -34,6 +34,8 @@ public:
     CTrafficMonitorDlg(CWnd* pParent = NULL);   // 标准构造函数
     ~CTrafficMonitorDlg();
     CTaskBarDlg* GetTaskbarWindow() const;
+    CTaskBarDlg* GetActiveTaskbarWindow() const;     //获取当前激活的任务栏窗口
+    void SetActiveTaskbarDlg(CTaskBarDlg* pDlg) { m_activeTaskbarDlg = pDlg; }     //设置当前激活的任务栏窗口
 
     static CTrafficMonitorDlg* Instance();
 
@@ -55,7 +57,8 @@ protected:
 protected:
     HICON m_hIcon;
     NOTIFYICONDATA m_ntIcon;    //通知区域图标
-    CTaskBarDlg* m_tBarDlg{};     //任务栏窗口的指针
+    std::vector<CTaskBarDlg*> m_tBarDlgs;     //所有任务栏窗口的指针（每个勾选的显示器对应一个）
+    CTaskBarDlg* m_activeTaskbarDlg{};        //当前激活（点击右键/双击）的任务栏窗口
 
     vector<NetWorkConection> m_connections; //保存获取到的要显示到“选择网卡”菜单项中的所有网络连接
     MIB_IFTABLE* m_pIfTable;

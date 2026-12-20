@@ -604,30 +604,7 @@ UINT CTaskBarDlg::ClassCheckWindowMonitorDPIAndHandle::dpi_y{0};
 
 HWND CTaskBarDlg::FindTaskbarHandle(bool& is_scendary_display)
 {
-    is_scendary_display = false;
-    HWND hTaskbar = nullptr;
-    //显示在副显示器上
-    if (theApp.m_taskbar_data.show_taskbar_wnd_in_secondary_display && CWindowsSettingHelper::IsTaskbarShowingInAllDisplays())
-    {
-        //获取所有副显示器的任务栏
-        std::vector<HWND> secondary_taskbars;
-        CTaskbarHelper::GetAllSecondaryDisplayTaskbar(secondary_taskbars);
-        if (!secondary_taskbars.empty())
-        {
-            int index = theApp.m_taskbar_data.secondary_display_index;
-            if (index < 0)
-                index = 0;
-            if (index >= static_cast<int>(secondary_taskbars.size()))
-                index = static_cast<int>(secondary_taskbars.size()) - 1;
-            hTaskbar = secondary_taskbars[index];
-            if (hTaskbar != nullptr)
-                is_scendary_display = true;
-        }
-    }
-    if (hTaskbar == nullptr)
-        hTaskbar = ::FindWindow(_T("Shell_TrayWnd"), NULL);
-
-    return hTaskbar;
+    return CTaskbarHelper::GetTaskbarHwndByDisplayNumber(m_display_number, is_scendary_display);
 }
 
 CString CTaskBarDlg::GetMouseTipsInfo()
@@ -1082,6 +1059,7 @@ void CTaskBarDlg::OnCancel()
 void CTaskBarDlg::OnRButtonUp(UINT nFlags, CPoint point)
 {
     // TODO: 在此添加消息处理程序代码和/或调用默认值
+    CTrafficMonitorDlg::Instance()->SetActiveTaskbarDlg(this);
     m_menu_popuped = true;
     m_tool_tips.Pop();
     ITMPlugin* plugin{};
@@ -1210,6 +1188,7 @@ void CTaskBarDlg::OnMouseMove(UINT nFlags, CPoint point)
 void CTaskBarDlg::OnLButtonDblClk(UINT nFlags, CPoint point)
 {
     // TODO: 在此添加消息处理程序代码和/或调用默认值
+    CTrafficMonitorDlg::Instance()->SetActiveTaskbarDlg(this);
     if (CheckClickedItem(point) && m_clicked_item.IsPlugin() && m_clicked_item.PluginItem() != nullptr)
     {
         ITMPlugin* plugin = theApp.m_plugins.GetPluginByItem(m_clicked_item.PluginItem());

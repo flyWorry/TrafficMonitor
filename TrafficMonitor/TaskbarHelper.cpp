@@ -2,11 +2,33 @@
 #include "TaskbarHelper.h"
 #include <algorithm>
 
+// 从显示器设备名（如 \\.\DISPLAY2）中解析Windows显示器编号
+static int GetDisplayNumberFromDeviceName(LPCTSTR device_name)
+{
+    if (device_name == nullptr)
+        return 0;
+    const TCHAR* p = device_name;
+    const TCHAR* end = p + _tcslen(p);
+    while (end > p && !(end[-1] >= _T('0') && end[-1] <= _T('9')))
+        --end;
+    const TCHAR* begin = end;
+    while (begin > p && begin[-1] >= _T('0') && begin[-1] <= _T('9'))
+        --begin;
+    if (begin == end)
+        return 0;
+    int number = 0;
+    for (const TCHAR* q = begin; q < end; ++q)
+        number = number * 10 + (*q - _T('0'));
+    return number;
+}
+
 // 存储显示器信息
 struct MonitorInfo
 {
     HMONITOR hMonitor;
     CRect rect;
+    int display_number{};
+    bool is_primary{};
 };
 
 // 存储任务栏信息
@@ -14,6 +36,7 @@ struct TaskbarInfo
 {
     HWND hwnd;
     CRect rect;
+    int display_number{};
 };
 
 std::vector<MonitorInfo> monitors;
@@ -25,6 +48,13 @@ static BOOL CALLBACK MonitorEnumProc(HMONITOR hMonitor, HDC hdcMonitor, LPRECT l
     MonitorInfo info;
     info.hMonitor = hMonitor;
     info.rect = *lprcMonitor;
+    MONITORINFOEX monitor_info{};
+    monitor_info.cbSize = sizeof(monitor_info);
+    if (::GetMonitorInfo(hMonitor, &monitor_info))
+    {
+        info.display_number = GetDisplayNumberFromDeviceName(monitor_info.szDevice);
+        info.is_primary = (monitor_info.dwFlags & MONITORINFOF_PRIMARY) != 0;
+    }
     if (!info.rect.IsRectEmpty())
         monitors.push_back(info);
     else
@@ -44,6 +74,11 @@ static BOOL CALLBACK EnumWindowsProc(HWND hwnd, LPARAM lParam)
         TaskbarInfo info;
         info.hwnd = hwnd;
         GetWindowRect(hwnd, &info.rect);
+        HMONITOR hMonitor = ::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        MONITORINFOEX monitor_info{};
+        monitor_info.cbSize = sizeof(monitor_info);
+        if (hMonitor != nullptr && ::GetMonitorInfo(hMonitor, &monitor_info))
+            info.display_number = GetDisplayNumberFromDeviceName(monitor_info.szDevice);
         taskbars.push_back(info);
     }
 
@@ -79,11 +114,13 @@ static bool CompareTaskbarByMonitorOrder(const TaskbarInfo& a, const TaskbarInfo
     return false;
 }
 
-void CTaskbarHelper::GetAllSecondaryDisplayTaskbar(std::vector<HWND>& secondary_taskbars)
+void CTaskbarHelper::GetAllSecondaryDisplayTaskbar(std::vector<HWND>& secondary_taskbars, std::vector<int>* display_numbers)
 {
     monitors.clear();
     taskbars.clear();
     secondary_taskbars.clear();
+    if (display_numbers != nullptr)
+        display_numbers->clear();
 
     // 获取所有显示器信息
     EnumDisplayMonitors(NULL, NULL, MonitorEnumProc, 0);
@@ -98,6 +135,74 @@ void CTaskbarHelper::GetAllSecondaryDisplayTaskbar(std::vector<HWND>& secondary_
     for (const auto& taskbar : taskbars)
     {
         secondary_taskbars.push_back(taskbar.hwnd);
+        if (display_numbers != nullptr)
+            display_numbers->push_back(taskbar.display_number);
+    }
+}
+
+int CTaskbarHelper::GetPrimaryDisplayNumber()
+{
+    monitors.clear();
+    EnumDisplayMonitors(NULL, NULL, MonitorEnumProc, 0);
+    for (const auto& monitor : monitors)
+    {
+        if (monitor.is_primary)
+            return monitor.display_number;
+    }
+    return 0;
+}
+
+HWND CTaskbarHelper::GetTaskbarHwndByDisplayNumber(int display_number, bool& is_secondary_display)
+{
+    is_secondary_display = false;
+    int primary_display_number = GetPrimaryDisplayNumber();
+    if (display_number <= 0 || (primary_display_number > 0 && display_number == primary_display_number))
+        return ::FindWindow(_T("Shell_TrayWnd"), nullptr);
+
+    //在副显示器任务栏中查找与指定显示器编号匹配的任务栏
+    std::vector<HWND> secondary_taskbars;
+    std::vector<int> secondary_numbers;
+    GetAllSecondaryDisplayTaskbar(secondary_taskbars, &secondary_numbers);
+    for (size_t i = 0; i < secondary_taskbars.size(); i++)
+    {
+        if (secondary_numbers[i] == display_number)
+        {
+            is_secondary_display = true;
+            return secondary_taskbars[i];
+        }
+    }
+    //找不到指定的显示器任务栏时回退到主显示器任务栏
+    return ::FindWindow(_T("Shell_TrayWnd"), nullptr);
+}
+
+void CTaskbarHelper::GetAllDisplays(std::vector<int>& display_numbers, std::vector<bool>& is_primary)
+{
+    monitors.clear();
+    EnumDisplayMonitors(NULL, NULL, MonitorEnumProc, 0);
+
+    struct DisplayEntry
+    {
+        int number;
+        bool primary;
+    };
+    std::vector<DisplayEntry> displays;
+    for (const auto& monitor : monitors)
+    {
+        if (monitor.display_number > 0)
+            displays.push_back({ monitor.display_number, monitor.is_primary });
+    }
+    std::sort(displays.begin(), displays.end(), [](const DisplayEntry& a, const DisplayEntry& b) { return a.number < b.number; });
+
+    display_numbers.clear();
+    is_primary.clear();
+    int last_number = -1;
+    for (const auto& display : displays)
+    {
+        if (display.number == last_number)
+            continue;
+        display_numbers.push_back(display.number);
+        is_primary.push_back(display.primary);
+        last_number = display.number;
     }
 }
 
