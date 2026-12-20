@@ -7,6 +7,33 @@
 > - **Copyright Infringement Notice**: This fork does not intend to infringe the rights of any person or organization. If you believe any content in this repository unintentionally infringes your rights, please contact the maintainer via a GitHub Issue; we will review and promptly modify or remove the relevant content.
 > - **Issue Reporting**: Please report issues related to this fork to this repository rather than the upstream issue tracker, so as not to disturb upstream maintainers.
 
+# Changes Compared to Upstream
+
+This fork is based on upstream commit `930f175`, with version numbering starting at `VFly_1.0.0`. The main changes are:
+
+## New Features
+
+- **Windows 11 taskbar window space reservation**: The taskbar window occupies real taskbar space and no longer overlaps application buttons or the "show hidden icons" button. Supports the primary taskbar and multiple secondary taskbars.
+- **Taskbar windows on multiple displays**: You can select multiple displays in the settings to show taskbar windows at the same time. Displays are identified by Windows display numbers, and legacy secondary-display settings remain compatible.
+- **"All displays" option**: The display selection dialog supports selecting all displays at once, and displays connected later will also show the taskbar window automatically.
+- **HardwareMonitor plugin bundled in x64 Lite**: The x64 Lite build includes the HardwareMonitor V1.0.1 plugin and its Chinese resources by default. Reading hardware information such as temperatures requires running as administrator.
+
+## Bug Fixes
+
+- Fixed the taskbar window overlapping taskbar application buttons and the "show hidden icons" button on Windows 11 by reserving dedicated taskbar space.
+- Fixed taskbar reservation not taking effect on secondary taskbars.
+- Fixed taskbar reservation matching the wrong taskbar on multi-monitor setups; each taskbar now maintains independent reservation state.
+- Fixed the reserved area positioning so the taskbar window aligns with the right edge of the slot and does not overlap the system tray; the reserved width now exactly matches the taskbar window width.
+- Fixed duplicate taskbar windows on the primary display when a selected display is disconnected.
+- Improved detection of displays being added, removed, or the primary display changing; taskbar windows are rebuilt automatically when the display configuration changes.
+- Fixed windows on the current screen being minimized after applying display settings.
+- Improved settings synchronization, DPI updates and timer refresh across all taskbar windows when multiple displays are shown.
+
+## Known Limitations
+
+- Taskbar space reservation is only supported on Windows 11 when the taskbar window is shown on the right side of the taskbar, and may be affected by Windows updates or third-party taskbar modification tools.
+- If multiple displays have identical resolution and DPI scaling, selecting only some of them may result in inaccurate taskbar reservation positions.
+
 **[简体中文](./README.md) | English**
 
 [![Badge](https://img.shields.io/badge/link-996.icu-%23FF4D5B.svg?style=flat-square)](https://996.icu/#/en_US)

@@ -1,6 +1,31 @@
 **[简体中文](./update_log.md) | [繁體中文](./update_log_zh-tw.md) | English**
 
 # TrafficMonitor Update log
+
+## VFly_1.0.0 (2026/12/20)
+
+**New Features**
+
+- Added Windows 11 taskbar window space reservation: reserves real space equal to the taskbar window width on the left side of the notification area of the primary taskbar and all secondary taskbars, preventing the taskbar window from overlapping application buttons or the "show hidden icons" overflow button. The window is aligned to the right edge of the reserved slot, and the reserved width updates automatically when the taskbar window width changes.
+- Replaced the taskbar window display setting with a multi-select display dialog, allowing taskbar windows to be shown on multiple displays simultaneously. The list includes "All displays", "Primary display", and displays numbered according to Windows ("Display 1", "Display 2", "Display 3", ...). Displays are identified by `\\.\DISPLAYn`, and legacy secondary-display settings remain compatible.
+- Added an "All displays" option that follows all currently connected displays; displays connected later will also show the taskbar window automatically.
+- The x64 Lite build now bundles the HardwareMonitor V1.0.1 plugin with its Chinese resources and the LibreHardwareMonitor library; reading hardware information such as temperatures requires running as administrator.
+- Taskbar window context menus and plugin options now apply to the taskbar window that was clicked; settings, DPI updates and periodic refresh stay synchronized across multiple taskbar windows.
+
+**Bug Fixes**
+
+- Fixed taskbar reservation not taking effect on secondary taskbars and reservation matching the wrong taskbar in multi-monitor setups; each taskbar now maintains independent reservation state.
+- Fixed the reservation positioning so the taskbar window aligns with the right edge of the slot and does not overlap the system tray; the reserved width now exactly matches the taskbar window width.
+- Fixed duplicate taskbar windows on the primary display when a selected display is disconnected.
+- Improved detection of displays being added, removed, or the primary display changing; taskbar windows are rebuilt automatically when the display configuration changes.
+- Fixed windows on the current screen being minimized after applying display settings.
+
+**Other Improvements**
+
+- Updated the Release CI workflow: uses the windows-2022 runner to fix v143/MFC compilation, and the x64 job builds and packages the TaskbarReservation helper DLL, HardwareMonitor plugin and Chinese resources automatically.
+- Pushing a `VFly_*` tag now automatically creates a GitHub Release with x64, x86 and arm64EC archives and release notes generated from the Chinese and English changelogs.
+- Added a derivative-work notice and disclaimer at the top of the README, added a "Changes Compared to Upstream" section, and added TaskbarReservation documentation.
+
 ## V1.86(2026/03/29)
 
 **New Features**
