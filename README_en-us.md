@@ -1,3 +1,12 @@
+> ## Notice and Disclaimer
+>
+> This is an **unofficial fork / derivative work** of [zhongyang219/TrafficMonitor](https://github.com/zhongyang219/TrafficMonitor) (based on upstream `master` commit `930f175`), maintained by [flyWorry](https://github.com/flyWorry). It is not affiliated with, sponsored by, or endorsed by the upstream author or contributors, and does not represent the upstream project's official position.
+>
+> - **Copyright and License**: Copyright in the original source code, documentation and related content remains with zhongyang219 and the upstream contributors, and is governed by the original project's Anti-996 License (see [LICENSE](./LICENSE) and [LICENSE_CN](./LICENSE_CN)). Modifications made in this fork are provided under the same license. Bundled third-party components (such as the HardwareMonitor plugin from zhongyang219/TrafficMonitorPlugins, MIT License) remain the property of their respective authors and are governed by their own licenses.
+> - **Disclaimer**: This fork contains experimental modifications and is provided "AS IS", without warranty of any kind, express or implied. The maintainer is not liable for any direct or indirect loss, data corruption or system issue arising from the use, modification or distribution of this fork.
+> - **Copyright Infringement Notice**: This fork does not intend to infringe the rights of any person or organization. If you believe any content in this repository unintentionally infringes your rights, please contact the maintainer via a GitHub Issue; we will review and promptly modify or remove the relevant content.
+> - **Issue Reporting**: Please report issues related to this fork to this repository rather than the upstream issue tracker, so as not to disturb upstream maintainers.
+
 **[简体中文](./README.md) | English**
 
 [![Badge](https://img.shields.io/badge/link-996.icu-%23FF4D5B.svg?style=flat-square)](https://996.icu/#/en_US)

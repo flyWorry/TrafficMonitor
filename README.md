@@ -1,3 +1,12 @@
+> ## 声明与免责声明
+>
+> 本项目是基于 [zhongyang219/TrafficMonitor](https://github.com/zhongyang219/TrafficMonitor) 的**非官方二次开发分支**（自维护分支，基于上游 `master` 提交 `930f175`），由 [flyWorry](https://github.com/flyWorry) 维护。本项目与上游作者及贡献者无隶属或合作关系，不代表上游官方立场。
+>
+> - **版权与许可**：原始项目代码、文档及相关内容的著作权归 zhongyang219 及上游贡献者所有，遵循原项目的 Anti-996 License（见 [LICENSE](./LICENSE) 与 [LICENSE_CN](./LICENSE_CN)）。本分支对原始代码的修改同样按该许可证提供；随附的第三方组件（如硬件监控插件 HardwareMonitor，来自 zhongyang219/TrafficMonitorPlugins，MIT License）的著作权归各自作者所有，并遵循其各自的许可证。
+> - **免责声明**：本分支包含实验性修改，按“现状”提供，不作任何明示或暗示的保证；因使用、修改或分发本分支而导致的任何直接或间接损失、数据损坏或系统问题，维护者不承担责任。
+> - **侵权处理**：本分支无意侵犯任何个人或组织的合法权益。若您认为本仓库内容无意中侵犯了您的权利，请通过 GitHub Issue 联系维护者，我们将在核实后及时处理（修改或移除相关内容）。
+> - **问题反馈**：与本分支相关的问题请向本仓库反馈，而非上游项目的 Issue 区，以免给上游维护者造成干扰。
+
 **简体中文 | [English](./README_en-us.md)**
 
 [![Badge](https://img.shields.io/badge/link-996.icu-%23FF4D5B.svg?style=flat-square)](https://996.icu/#/en_US)
